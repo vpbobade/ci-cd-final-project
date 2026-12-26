@@ -75,15 +75,12 @@ spec:
         set -eu
         git clone "$(params.url)" "$(workspaces.output.path)"
 
----
+
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
   name: buildah
   namespace: sn-labs-vbobade
-  annotations:
-    io.kubernetes.cri-o.userns-mode: "auto"
-    io.openshift.builder: "true"
 
 spec:
   params:
@@ -96,12 +93,8 @@ spec:
 
   steps:
     - name: build-and-push
-      image: quay.io/buildah/stable:latest
+      image: quay.io/buildah/stable:v1.43.1
       workingDir: $(workspaces.source.path)
-      securityContext:
-        capabilities:
-          add:
-            - SETFCAP
       env:
         - name: STORAGE_DRIVER
           value: vfs
@@ -110,6 +103,9 @@ spec:
       script: |
         #!/bin/sh
         set -eu
+
+        echo "Checking Buildah version..."
+        buildah --version
 
         echo "Building application image..."
         buildah --storage-driver=vfs bud \
