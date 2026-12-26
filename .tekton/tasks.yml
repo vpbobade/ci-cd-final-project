@@ -76,7 +76,6 @@ spec:
         git clone "$(params.url)" "$(workspaces.output.path)"
 
 ---
-# 4. Buildah Task
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -85,17 +84,24 @@ metadata:
   annotations:
     io.kubernetes.cri-o.userns-mode: "auto"
     io.openshift.builder: "true"
+
 spec:
   params:
     - name: IMAGE
       type: string
       description: Image name to build and push
+
   workspaces:
     - name: source
+
   steps:
     - name: build-and-push
       image: quay.io/buildah/stable:latest
       workingDir: $(workspaces.source.path)
+      securityContext:
+        capabilities:
+          add:
+            - SETFCAP
       env:
         - name: STORAGE_DRIVER
           value: vfs
@@ -104,15 +110,16 @@ spec:
       script: |
         #!/bin/sh
         set -eu
+
         echo "Building application image..."
         buildah --storage-driver=vfs bud \
           --isolation=chroot \
           -t "$(params.IMAGE)" .
+
         echo "Pushing application image..."
         buildah --storage-driver=vfs push \
           "$(params.IMAGE)" \
           "docker://$(params.IMAGE)"
-
 ---
 # 5. OpenShift Client Task
 apiVersion: tekton.dev/v1
