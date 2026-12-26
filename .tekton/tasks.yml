@@ -1,12 +1,12 @@
 
+---
 # 1. Cleanup Task
-apiVersion: tekton.dev/v1
+apiVersion: tekton.dev/v1beta1
 kind: Task
 metadata:
   name: cleanup
-  namespace: sn-labs-vbobade
 spec:
-  description: Clean up a workspace by deleting all files.
+  description: This task will clean up a workspace by deleting all the files.
   workspaces:
     - name: source
   steps:
@@ -16,24 +16,62 @@ spec:
         - name: WORKSPACE_SOURCE_PATH
           value: $(workspaces.source.path)
       workingDir: $(workspaces.source.path)
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
       script: |
         #!/usr/bin/env sh
         set -eu
         echo "Removing all files from ${WORKSPACE_SOURCE_PATH} ..."
-        if [ -d "${WORKSPACE_SOURCE_PATH}" ]; then
+        # Delete any existing contents of the directory if it exists.
+        #
+        # We don't just "rm -rf ${WORKSPACE_SOURCE_PATH}" because ${WORKSPACE_SOURCE_PATH} might be "/" or the root of a mounted volume.
+        if [ -d "${WORKSPACE_SOURCE_PATH}" ] ; then
+          # Delete non-hidden files and directories
           rm -rf "${WORKSPACE_SOURCE_PATH:?}"/*
+          # Delete files and directories starting with . but excluding ..
           rm -rf "${WORKSPACE_SOURCE_PATH}"/.[!.]*
+          # Delete files and directories starting with .. plus any other character
           rm -rf "${WORKSPACE_SOURCE_PATH}"/..?*
         fi
 
 ---
-# 2. Nose Task
-apiVersion: tekton.dev/v1
+# 2. Flake8 Task
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: flake8
+spec:
+  description: This task will run flake8 linting on the source code.
+  workspaces:
+    - name: source
+  params:
+    - name: image
+      type: string
+      default: python:3.9-slim
+    - name: args
+      type: array
+      default:
+        - "--max-line-length=127"
+  steps:
+    - name: flake8
+      image: $(params.image)
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/bash
+        set -e
+        python -m pip install --upgrade pip
+        pip install flake8
+        flake8 $(params.args)
+
+---
+# 3. Nose Task
+apiVersion: tekton.dev/v1beta1
 kind: Task
 metadata:
   name: nose
-  namespace: sn-labs-vbobade
 spec:
+  description: This task will run nose tests on the source code.
   workspaces:
     - name: source
   params:
@@ -51,88 +89,3 @@ spec:
         python -m pip install --upgrade pip wheel
         pip install -r requirements.txt
         nosetests $(params.args)
-
----
-# 3. Git Clone Task
-apiVersion: tekton.dev/v1
-kind: Task
-metadata:
-  name: git-clone
-  namespace: sn-labs-vbobade
-spec:
-  description: Clone a public GitHub repository into the output workspace.
-  params:
-    - name: url
-      type: string
-      description: Public GitHub repository URL
-  workspaces:
-    - name: output
-  steps:
-    - name: clone
-      image: alpine/git:latest
-      script: |
-        #!/bin/sh
-        set -eu
-        git clone "$(params.url)" "$(workspaces.output.path)"
-
-
-apiVersion: tekton.dev/v1
-kind: Task
-metadata:
-  name: buildah
-  namespace: sn-labs-vbobade
-
-spec:
-  params:
-    - name: IMAGE
-      type: string
-      description: Image name to build and push
-
-  workspaces:
-    - name: source
-
-  steps:
-    - name: build-and-push
-      image: quay.io/buildah/stable:v1.43.1
-      workingDir: $(workspaces.source.path)
-      env:
-        - name: STORAGE_DRIVER
-          value: vfs
-        - name: BUILDAH_ISOLATION
-          value: chroot
-      script: |
-        #!/bin/sh
-        set -eu
-
-        echo "Checking Buildah version..."
-        buildah --version
-
-        echo "Building application image..."
-        buildah --storage-driver=vfs bud \
-          --isolation=chroot \
-          -t "$(params.IMAGE)" .
-
-        echo "Pushing application image..."
-        buildah --storage-driver=vfs push \
-          "$(params.IMAGE)" \
-          "docker://$(params.IMAGE)"
----
-# 5. OpenShift Client Task
-apiVersion: tekton.dev/v1
-kind: Task
-metadata:
-  name: openshift-client
-  namespace: sn-labs-vbobade
-spec:
-  description: Execute OpenShift CLI commands to deploy the application.
-  params:
-    - name: SCRIPT
-      type: string
-      description: OpenShift CLI command to execute
-  steps:
-    - name: openshift-client
-      image: quay.io/openshift/origin-cli:latest
-      script: |
-        #!/bin/sh
-        set -eu
-        $(params.SCRIPT)
