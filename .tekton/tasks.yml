@@ -73,29 +73,48 @@ spec:
         set -eu
         git clone "$(params.url)" "$(workspaces.output.path)"
 
+
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
   name: buildah
   namespace: sn-labs-vbobade
+  annotations:
+    io.kubernetes.cri-o.userns-mode: "auto"
+    io.openshift.builder: "true"
+
 spec:
   params:
     - name: IMAGE
       type: string
       description: Image name to build and push
+
   workspaces:
     - name: source
+
   steps:
-    - name: build
+    - name: build-and-push
       image: quay.io/buildah/stable:latest
       workingDir: $(workspaces.source.path)
-      securityContext:
-        privileged: true
+      env:
+        - name: STORAGE_DRIVER
+          value: vfs
+        - name: BUILDAH_ISOLATION
+          value: chroot
       script: |
         #!/bin/sh
         set -eu
-        buildah bud -t "$(params.IMAGE)" .
-        buildah push "$(params.IMAGE)"
+
+        echo "Building application image..."
+        buildah --storage-driver=vfs bud \
+          --isolation=chroot \
+          -t "$(params.IMAGE)" .
+
+        echo "Pushing application image..."
+        buildah --storage-driver=vfs push \
+          "$(params.IMAGE)" \
+          "docker://$(params.IMAGE)"
+
 
 apiVersion: tekton.dev/v1
 kind: Task
