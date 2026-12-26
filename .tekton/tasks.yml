@@ -1,10 +1,12 @@
-# First task: cleanup
-apiVersion: tekton.dev/v1beta1
+
+# 1. Cleanup Task
+apiVersion: tekton.dev/v1
 kind: Task
 metadata:
   name: cleanup
+  namespace: sn-labs-vbobade
 spec:
-  description: This task will clean up a workspace by deleting all the files.
+  description: Clean up a workspace by deleting all files.
   workspaces:
     - name: source
   steps:
@@ -14,25 +16,23 @@ spec:
         - name: WORKSPACE_SOURCE_PATH
           value: $(workspaces.source.path)
       workingDir: $(workspaces.source.path)
-      securityContext:
-        runAsNonRoot: false
-        runAsUser: 0
       script: |
         #!/usr/bin/env sh
         set -eu
         echo "Removing all files from ${WORKSPACE_SOURCE_PATH} ..."
-        if [ -d "${WORKSPACE_SOURCE_PATH}" ] ; then
+        if [ -d "${WORKSPACE_SOURCE_PATH}" ]; then
           rm -rf "${WORKSPACE_SOURCE_PATH:?}"/*
           rm -rf "${WORKSPACE_SOURCE_PATH}"/.[!.]*
           rm -rf "${WORKSPACE_SOURCE_PATH}"/..?*
         fi
 
 ---
-# Second task: nose
-apiVersion: tekton.dev/v1beta1
+# 2. Nose Task
+apiVersion: tekton.dev/v1
 kind: Task
 metadata:
   name: nose
+  namespace: sn-labs-vbobade
 spec:
   workspaces:
     - name: source
@@ -52,6 +52,8 @@ spec:
         pip install -r requirements.txt
         nosetests $(params.args)
 
+---
+# 3. Git Clone Task
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -73,7 +75,8 @@ spec:
         set -eu
         git clone "$(params.url)" "$(workspaces.output.path)"
 
-
+---
+# 4. Buildah Task
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -82,16 +85,13 @@ metadata:
   annotations:
     io.kubernetes.cri-o.userns-mode: "auto"
     io.openshift.builder: "true"
-
 spec:
   params:
     - name: IMAGE
       type: string
       description: Image name to build and push
-
   workspaces:
     - name: source
-
   steps:
     - name: build-and-push
       image: quay.io/buildah/stable:latest
@@ -104,18 +104,17 @@ spec:
       script: |
         #!/bin/sh
         set -eu
-
         echo "Building application image..."
         buildah --storage-driver=vfs bud \
           --isolation=chroot \
           -t "$(params.IMAGE)" .
-
         echo "Pushing application image..."
         buildah --storage-driver=vfs push \
           "$(params.IMAGE)" \
           "docker://$(params.IMAGE)"
 
-
+---
+# 5. OpenShift Client Task
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
