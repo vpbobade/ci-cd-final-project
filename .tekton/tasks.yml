@@ -51,3 +51,24 @@ spec:
         python -m pip install --upgrade pip wheel
         pip install -r requirements.txt
         nosetests $(params.args)
+
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+  namespace: sn-labs-vbobade
+spec:
+  description: Clone a public GitHub repository into the output workspace.
+  params:
+    - name: url
+      type: string
+      description: Public GitHub repository URL
+  workspaces:
+    - name: output
+  steps:
+    - name: clone
+      image: alpine/git:latest
+      script: |
+        #!/bin/sh
+        set -eu
+        git clone "$(params.url)" "$(workspaces.output.path)"
