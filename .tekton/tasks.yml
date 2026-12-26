@@ -96,3 +96,22 @@ spec:
         set -eu
         buildah bud -t "$(params.IMAGE)" .
         buildah push "$(params.IMAGE)"
+
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: openshift-client
+  namespace: sn-labs-vbobade
+spec:
+  description: Execute OpenShift CLI commands to deploy the application.
+  params:
+    - name: SCRIPT
+      type: string
+      description: OpenShift CLI command to execute
+  steps:
+    - name: openshift-client
+      image: quay.io/openshift/origin-cli:latest
+      script: |
+        #!/bin/sh
+        set -eu
+        $(params.SCRIPT)
