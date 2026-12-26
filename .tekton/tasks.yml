@@ -36,7 +36,8 @@ spec:
         fi
 
 ---
-# 2. Flake8 Task
+
+---
 apiVersion: tekton.dev/v1beta1
 kind: Task
 metadata:
@@ -57,12 +58,15 @@ spec:
     - name: flake8
       image: $(params.image)
       workingDir: $(workspaces.source.path)
+      args:
+        - "$(params.args[*])"
       script: |
         #!/bin/bash
         set -e
         python -m pip install --upgrade pip
         pip install flake8
-        flake8 $(params.args)
+        flake8 "$@"
+
 
 ---
 # 3. Nose Task
